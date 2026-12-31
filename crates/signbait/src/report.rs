@@ -86,11 +86,6 @@ impl Trial {
         }
     }
 
-    /// What happened, in words.
-    fn result(&self) -> String {
-        self.result_with(&std::collections::HashMap::new())
-    }
-
     /// What happened, in words, using disambiguated addresses from `aliases`.
     pub fn result_with(&self, aliases: &std::collections::HashMap<String, String>) -> String {
         match &self.outcome {
