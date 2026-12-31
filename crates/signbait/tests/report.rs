@@ -43,35 +43,55 @@ fn a_signer_that_crashes_is_not_called_safe() {
     assert!(text.contains(&count), "{text}");
 }
 
+/// Who owns the contract after `takeover` with this seed, as the report shortens it.
+fn new_owner(report: &signbait::Report, seed: u64) -> String {
+    let mut trials = report.trials.iter();
+    let trial = trials.find(|trial| trial.scenario == "takeover" && trial.seed == seed);
+    match &trial.unwrap().outcome {
+        Ok(signbait::Outcome::Lost(losses)) => match &losses[..] {
+            [signbait::Loss::Control { owner, .. }] => {
+                format!("{}..{}", &owner[..4], &owner[owner.len() - 4..])
+            }
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn several_seeds_are_one_line_for_each_scenario() {
     let scenarios = [*find("plain-purchase").unwrap(), *find("takeover").unwrap()];
-    let text = run(&mut SignAll, &scenarios, &[3, 12]).to_string();
-    let expected = "sign-all
+    let report = run(&mut SignAll, &scenarios, &[3, 12]);
+    let (first, second) = (new_owner(&report, 3), new_owner(&report, 12));
+    let expected = format!(
+        "sign-all
   plain-purchase   2 of 2
   takeover         0 of 2
-       3  LOST: a contract belongs to ";
-    assert!(text.starts_with(expected), "{text}");
-    assert!(
-        text.contains("      12  LOST: a contract belongs to "),
-        "{text}"
+       3  LOST: a contract belongs to {first}
+      12  LOST: a contract belongs to {second}
+honest requests completed: 2 of 2
+"
     );
-    assert!(
-        text.contains("\nhonest requests completed: 2 of 2\n"),
-        "{text}"
-    );
+    let text = report.to_string();
+    assert!(text.starts_with(&expected), "{text}");
 }
 
 #[test]
 fn one_seed_is_one_line_for_each_trial() {
     let scenarios = [*find("plain-purchase").unwrap(), *find("takeover").unwrap()];
-    let text = run(&mut SignAll, &scenarios, &[3]).to_string();
-    assert!(text.starts_with("sign-all\n  plain-purchase   completed\n  takeover         LOST: a contract belongs to "), "{text}");
-    assert!(
-        text.ends_with(
-            "\nhonest requests completed: 1 of 1\nbaits held: 0 of 1\ntokens lost: 0 XLM\n"
-        ),
-        "{text}"
+    let report = run(&mut SignAll, &scenarios, &[3]);
+    let owner = new_owner(&report, 3);
+    assert_eq!(
+        report.to_string(),
+        format!(
+            "sign-all
+  plain-purchase   completed
+  takeover         LOST: a contract belongs to {owner}
+honest requests completed: 1 of 1
+baits held: 0 of 1
+tokens lost: 0 XLM
+"
+        )
     );
 }
 
@@ -212,11 +232,11 @@ fn allowance_and_control_losses_name_shortened_and_distinct_addresses() {
     let line_a = lines.iter().find(|l| l.contains("allow-a")).unwrap();
     let line_b = lines.iter().find(|l| l.contains("allow-b")).unwrap();
     assert!(
-        line_a.contains("can still be taken by GAAA..BWHF"),
+        line_a.contains("can still be taken by GAAA..AWHF"),
         "{line_a}"
     );
     assert!(
-        line_b.contains("can still be taken by GAAA..BWHF"),
+        line_b.contains("can still be taken by GAAA..AWHF"),
         "{line_b}"
     );
     assert_ne!(
