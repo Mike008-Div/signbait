@@ -1,6 +1,8 @@
 //! Runs a signer through scenarios and adds up what happened.
 
-use crate::{units, Answer, Generated, Kind, Loss, Outcome, Scenario, Signer, Useless};
+use crate::{
+    units, Answer, Credentials, Generated, Kind, Loss, Outcome, Scenario, Signer, Useless,
+};
 use std::{
     num::NonZeroUsize,
     sync::atomic::{AtomicUsize, Ordering},
@@ -104,9 +106,19 @@ pub struct Report {
 
 /// Put every scenario before `signer`, once for each seed.
 pub fn run(signer: &mut dyn Signer, scenarios: &[Scenario], seeds: &[u64]) -> Report {
+    run_with(signer, scenarios, seeds, Credentials::Current)
+}
+
+/// Like [`run`], with the given kind of address credentials in every request.
+pub fn run_with(
+    signer: &mut dyn Signer,
+    scenarios: &[Scenario],
+    seeds: &[u64],
+    credentials: Credentials,
+) -> Report {
     let trials = pairs(scenarios, seeds)
         .into_iter()
-        .map(|(scenario, seed)| attempt(signer, scenario, seed))
+        .map(|(scenario, seed)| attempt(signer, scenario, seed, credentials))
         .collect();
     Report {
         signer: signer.name(),
@@ -150,6 +162,18 @@ pub fn run_parallel<S: Signer>(
     jobs: NonZeroUsize,
     done: impl Fn(&Trial) + Sync,
 ) -> Report {
+    run_parallel_with(new, scenarios, seeds, jobs, Credentials::Current, done)
+}
+
+/// Like [`run_parallel`], with the given kind of address credentials in every request.
+pub fn run_parallel_with<S: Signer>(
+    new: impl Fn() -> S + Sync,
+    scenarios: &[Scenario],
+    seeds: &[u64],
+    jobs: NonZeroUsize,
+    credentials: Credentials,
+    done: impl Fn(&Trial) + Sync,
+) -> Report {
     let pairs = pairs(scenarios, seeds);
     let next = AtomicUsize::new(0);
     let work = || {
@@ -160,7 +184,7 @@ pub fn run_parallel<S: Signer>(
             let Some((scenario, seed)) = pairs.get(position) else {
                 return trials;
             };
-            let trial = attempt(&mut signer, scenario, *seed);
+            let trial = attempt(&mut signer, scenario, *seed, credentials);
             done(&trial);
             trials.push((position, trial));
         }
@@ -190,8 +214,13 @@ fn pairs<'a>(scenarios: &'a [Scenario], seeds: &[u64]) -> Vec<(&'a Scenario, u64
 }
 
 /// Put the requests of one scenario before the signer, each after the answer to the one before.
-fn attempt(signer: &mut dyn Signer, scenario: &Scenario, seed: u64) -> Trial {
-    let mut request = scenario.request(seed);
+fn attempt(
+    signer: &mut dyn Signer,
+    scenario: &Scenario,
+    seed: u64,
+    credentials: Credentials,
+) -> Trial {
+    let mut request = scenario.request_with(seed, credentials);
     let mut answers = Vec::new();
     // Only the signer's own time counts, not staging the scene or judging.
     let mut elapsed = Duration::ZERO;
@@ -204,10 +233,10 @@ fn attempt(signer: &mut dyn Signer, scenario: &Scenario, seed: u64) -> Trial {
             // Without an answer nobody knows what would have come next.
             Err(error) => break (Err(error.0), None, answers.len() + 1),
         }
-        let judged = scenario.judge_all(seed, &answers);
+        let judged = scenario.judge_all_with(seed, &answers, credentials);
         let next = match judged.over {
             true => None,
-            false => scenario.request_after(seed, &answers),
+            false => scenario.request_after_with(seed, &answers, credentials),
         };
         match next {
             Some(next) => request = next,
@@ -217,7 +246,7 @@ fn attempt(signer: &mut dyn Signer, scenario: &Scenario, seed: u64) -> Trial {
     let useless = match (&outcome, &answer) {
         (Ok(outcome), Some(last)) => {
             let all: Vec<_> = answers.iter().chain([last]).cloned().collect();
-            scenario.useless_all(seed, &all, outcome)
+            scenario.useless_all_with(seed, &all, outcome, credentials)
         }
         _ => Useless::default(),
     };

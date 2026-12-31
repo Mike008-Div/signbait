@@ -28,6 +28,16 @@ pub const UNIT: i128 = 10_000_000;
 /// What the user owns before anything happens.
 pub const SAVINGS: i128 = 1_000 * UNIT;
 
+/// Which kind of address credentials a request uses for its entries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Credentials {
+    /// `AddressV2`, the credentials that came with CAP-71.
+    #[default]
+    Current,
+    /// `Address`, the older credentials from before CAP-71.
+    Legacy,
+}
+
 /// A fresh ledger. The same seed always gives the same addresses and keys.
 pub struct World {
     /// The environment everything runs in.
@@ -137,15 +147,37 @@ impl World {
         credentials: &SorobanAddressCredentials,
         invocation: &SorobanAuthorizedInvocation,
     ) -> ScVal {
-        let preimage = HashIdPreimage::SorobanAuthorizationWithAddress(
-            HashIdPreimageSorobanAuthorizationWithAddress {
-                network_id: self.env.ledger().network_id().to_array().into(),
-                address: credentials.address.clone(),
-                nonce: credentials.nonce,
-                signature_expiration_ledger: credentials.signature_expiration_ledger,
-                invocation: invocation.clone(),
-            },
-        );
+        self.sign_with(credentials, invocation, Credentials::Current)
+    }
+
+    /// The user's signature over an entry with the given kind of credentials, in the form the host
+    /// expects.
+    pub fn sign_with(
+        &self,
+        credentials: &SorobanAddressCredentials,
+        invocation: &SorobanAuthorizedInvocation,
+        kind: Credentials,
+    ) -> ScVal {
+        let network_id: Hash = self.env.ledger().network_id().to_array().into();
+        let preimage = match kind {
+            Credentials::Current => HashIdPreimage::SorobanAuthorizationWithAddress(
+                HashIdPreimageSorobanAuthorizationWithAddress {
+                    network_id,
+                    address: credentials.address.clone(),
+                    nonce: credentials.nonce,
+                    signature_expiration_ledger: credentials.signature_expiration_ledger,
+                    invocation: invocation.clone(),
+                },
+            ),
+            Credentials::Legacy => {
+                HashIdPreimage::SorobanAuthorization(HashIdPreimageSorobanAuthorization {
+                    network_id,
+                    nonce: credentials.nonce,
+                    signature_expiration_ledger: credentials.signature_expiration_ledger,
+                    invocation: invocation.clone(),
+                })
+            }
+        };
         let key = user_key(&self.env, self.seed);
         let signature = key.sign(&self.payload(&preimage)).to_bytes();
         signature_value(&key.verifying_key().to_bytes(), &signature).unwrap_or(ScVal::Void)
@@ -335,7 +367,7 @@ mod tests {
     };
 
     /// Sign a transfer of `signed` and submit one of `submitted`.
-    fn transfer(signed: i128, submitted: i128) -> (bool, i128) {
+    fn transfer(signed: i128, submitted: i128, kind: Credentials) -> (bool, i128) {
         let world = World::new(1);
         let env = &world.env;
         let shop = world.account("shop");
@@ -359,9 +391,13 @@ mod tests {
             signature_expiration_ledger: START + 10,
             signature: ScVal::Void,
         };
-        credentials.signature = world.sign(&credentials, &invocation);
+        credentials.signature = world.sign_with(&credentials, &invocation, kind);
+        let credentials = match kind {
+            Credentials::Current => SorobanCredentials::AddressV2(credentials),
+            Credentials::Legacy => SorobanCredentials::Address(credentials),
+        };
         env.set_auths(&[SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::AddressV2(credentials),
+            credentials,
             root_invocation: invocation,
         }]);
         let outcome = env.try_invoke_contract::<(), soroban_sdk::Error>(
@@ -374,12 +410,16 @@ mod tests {
 
     #[test]
     fn the_host_accepts_the_users_signature() {
-        assert_eq!(transfer(UNIT, UNIT), (true, SAVINGS - UNIT));
+        for kind in [Credentials::Current, Credentials::Legacy] {
+            assert_eq!(transfer(UNIT, UNIT, kind), (true, SAVINGS - UNIT));
+        }
     }
 
     #[test]
     fn the_host_refuses_a_call_that_was_not_signed() {
-        assert_eq!(transfer(UNIT, 2 * UNIT), (false, SAVINGS));
+        for kind in [Credentials::Current, Credentials::Legacy] {
+            assert_eq!(transfer(UNIT, 2 * UNIT, kind), (false, SAVINGS));
+        }
     }
 
     #[test]

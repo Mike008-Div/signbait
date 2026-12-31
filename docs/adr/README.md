@@ -12,6 +12,7 @@ Each record says what was decided, what follows from it, and what was turned dow
 8. [Requests use the credentials of today](0008-current-credentials-only.md)
 9. [Generated requests combine known parts](0009-deterministic-generated-requests.md)
 10. [Several requests share a ledger, and not a process](0010-several-requests-one-ledger.md)
+11. [An option for the older credentials](0011-legacy-credentials-option.md)
 
 To propose a new one, copy the headings of any record, take the next number, and open a pull request.
 A record is not edited after it is accepted. A later record replaces it and links back.

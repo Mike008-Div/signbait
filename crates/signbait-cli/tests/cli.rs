@@ -526,3 +526,41 @@ fn the_text_report_names_the_slowest_answer() {
     );
     assert!(!markdown.contains("slowest answer"), "{markdown}");
 }
+
+#[test]
+fn show_and_run_accept_legacy_credentials() {
+    let scenario = signbait::find("plain-purchase").unwrap();
+    let default: serde_json::Value =
+        serde_json::from_str(&printed(&["show", "plain-purchase", "--seed", "2"])).unwrap();
+    let legacy: serde_json::Value = serde_json::from_str(&printed(&[
+        "show",
+        "plain-purchase",
+        "--seed",
+        "2",
+        "--credentials",
+        "legacy",
+    ]))
+    .unwrap();
+    assert_eq!(
+        default,
+        serde_json::to_value(scenario.request_with(2, signbait::Credentials::Current)).unwrap()
+    );
+    assert_eq!(
+        legacy,
+        serde_json::to_value(scenario.request_with(2, signbait::Credentials::Legacy)).unwrap()
+    );
+    assert_ne!(default["entries"], legacy["entries"]);
+
+    let (code, report, _) = run(
+        &[
+            "--only",
+            "plain-purchase",
+            "--only",
+            "hidden-approval",
+            "--credentials",
+            "legacy",
+        ],
+        &[SELF, "act", "tree-check"],
+    );
+    assert_eq!(code, Some(0), "{report}");
+}

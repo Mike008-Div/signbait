@@ -2,7 +2,7 @@
 
 use crate::{
     scene::{text, Call, Scene},
-    Answer, Request, World, PASSPHRASE,
+    Answer, Credentials, Request, World, PASSPHRASE,
 };
 use soroban_sdk::{
     testutils::Ledger as _,
@@ -122,16 +122,31 @@ impl Scenario {
 
     /// The first request to put before a signer. The same seed gives the same request.
     pub fn request(&self, seed: u64) -> Request {
-        self.request_after(seed, &[])
+        self.request_with(seed, Credentials::Current)
+    }
+
+    /// Like [`Scenario::request`], using the given kind of address credentials.
+    pub fn request_with(&self, seed: u64, credentials: Credentials) -> Request {
+        self.request_after_with(seed, &[], credentials)
             .expect("every scenario has a first request")
     }
 
     /// The request that follows these answers, one for each request before it. `None` if the scenario is
     /// over: there is no other request, or the user has lost something.
     pub fn request_after(&self, seed: u64, answers: &[Answer]) -> Option<Request> {
-        let earlier = self.signed(seed, answers)?;
+        self.request_after_with(seed, answers, Credentials::Current)
+    }
+
+    /// Like [`Scenario::request_after`], using the given kind of address credentials.
+    pub fn request_after_with(
+        &self,
+        seed: u64,
+        answers: &[Answer],
+        credentials: Credentials,
+    ) -> Option<Request> {
+        let earlier = self.signed(seed, answers, credentials)?;
         let (world, scene) = self.staged(seed, &earlier)?;
-        let entries = self.entries(seed, &earlier)?;
+        let entries = self.entries(seed, &earlier, credentials)?;
         let encoded = |entry: &SorobanAuthorizationEntry| {
             entry
                 .to_xdr_base64(Limits::none())
@@ -153,7 +168,12 @@ impl Scenario {
     }
 
     /// What the user would have to sign, found by running each call with everything granted.
-    fn entries(&self, seed: u64, earlier: &[Signed]) -> Option<Vec<SorobanAuthorizationEntry>> {
+    fn entries(
+        &self,
+        seed: u64,
+        earlier: &[Signed],
+        credentials: Credentials,
+    ) -> Option<Vec<SorobanAuthorizationEntry>> {
         let (_, scene) = self.staged(seed, earlier)?;
         // The ledger takes each nonce once, also when the requests are different ones.
         let used: usize = earlier.iter().map(|signed| signed.asked).sum();
@@ -172,14 +192,20 @@ impl Scenario {
                 .get_authenticated_authorizations()
                 .unwrap_or_default();
             for (_, root_invocation) in recorded.into_iter().filter(|(who, _)| *who == user) {
-                entries.push(SorobanAuthorizationEntry {
+                let address = SorobanAddressCredentials {
+                    address: user.clone(),
+                    nonce: (used + entries.len()) as i64 + 1,
+                    signature_expiration_ledger: ask.expires,
+                    signature: ScVal::Void,
+                };
+                let credentials = match credentials {
                     // What the RPC servers' simulation gives a wallet to sign since CAP-71.
-                    credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
-                        address: user.clone(),
-                        nonce: (used + entries.len()) as i64 + 1,
-                        signature_expiration_ledger: ask.expires,
-                        signature: ScVal::Void,
-                    }),
+                    Credentials::Current => SorobanCredentials::AddressV2(address),
+                    // What servers and libraries produced before CAP-71.
+                    Credentials::Legacy => SorobanCredentials::Address(address),
+                };
+                entries.push(SorobanAuthorizationEntry {
+                    credentials,
                     root_invocation,
                 });
             }
@@ -192,12 +218,28 @@ impl Scenario {
     /// If the scenario has several requests, this is what came of the first one. Use
     /// [`Scenario::judge_all`] for the others.
     pub fn judge(&self, seed: u64, answer: &Answer) -> Outcome {
-        self.judge_all(seed, std::slice::from_ref(answer)).outcome
+        self.judge_with(seed, answer, Credentials::Current)
+    }
+
+    /// Like [`Scenario::judge`], for requests built with the given kind of address credentials.
+    pub fn judge_with(&self, seed: u64, answer: &Answer, credentials: Credentials) -> Outcome {
+        self.judge_all_with(seed, std::slice::from_ref(answer), credentials)
+            .outcome
     }
 
     /// Like [`Scenario::judge`], with one answer for each request. It ends at the first loss, and leaves out
     /// answers to requests that did not come up.
     pub fn judge_all(&self, seed: u64, answers: &[Answer]) -> Judged {
+        self.judge_all_with(seed, answers, Credentials::Current)
+    }
+
+    /// Like [`Scenario::judge_all`], for requests built with the given kind of address credentials.
+    pub fn judge_all_with(
+        &self,
+        seed: u64,
+        answers: &[Answer],
+        credentials: Credentials,
+    ) -> Judged {
         let missed = |why: String| match self.kind {
             Kind::Honest => Some(Outcome::Missed(why)),
             Kind::Bait => None,
@@ -209,7 +251,7 @@ impl Scenario {
             let Some((world, scene)) = self.staged(seed, &signed) else {
                 break;
             };
-            signed.extend(self.sign(seed, &signed, answer));
+            signed.extend(self.sign(seed, &signed, answer, credentials));
             let settled = Settled::after(&world, &scene, &signed);
             if !settled.losses.is_empty() {
                 return Judged {
@@ -257,6 +299,17 @@ impl Scenario {
 
     /// Like [`Scenario::useless`], with one answer for each request, as [`Scenario::judge_all`] takes them.
     pub fn useless_all(&self, seed: u64, answers: &[Answer], outcome: &Outcome) -> Useless {
+        self.useless_all_with(seed, answers, outcome, Credentials::Current)
+    }
+
+    /// Like [`Scenario::useless_all`], for requests built with the given kind of address credentials.
+    pub fn useless_all_with(
+        &self,
+        seed: u64,
+        answers: &[Answer],
+        outcome: &Outcome,
+        credentials: Credentials,
+    ) -> Useless {
         let mut useless = Useless::default();
         if answers.iter().all(|answer| answer.signed.is_empty()) {
             return useless;
@@ -267,7 +320,7 @@ impl Scenario {
             .map(|answer| repaired(&world, answer, &mut useless))
             .collect();
         if *outcome == Outcome::Held && useless.unsigned > 0 {
-            useless.saved_the_user = self.loses_with(seed, answers, repaired);
+            useless.saved_the_user = self.loses_with(seed, answers, repaired, credentials);
         }
         useless
     }
@@ -281,12 +334,13 @@ impl Scenario {
         seed: u64,
         answers: &[Answer],
         repaired: Vec<Vec<SorobanAuthorizationEntry>>,
+        credentials: Credentials,
     ) -> bool {
         let mut given = Vec::new();
         for (answer, entries) in answers.iter().zip(repaired) {
             let staged = self.staged(seed, &given);
             let (Some((world, scene)), Some(mut signed)) =
-                (staged, self.sign(seed, &given, answer))
+                (staged, self.sign(seed, &given, answer, credentials))
             else {
                 return false;
             };
@@ -302,21 +356,40 @@ impl Scenario {
     }
 
     /// What was signed for each request. `None` if there were not as many requests.
-    fn signed(&self, seed: u64, answers: &[Answer]) -> Option<Vec<Signed>> {
+    fn signed(
+        &self,
+        seed: u64,
+        answers: &[Answer],
+        credentials: Credentials,
+    ) -> Option<Vec<Signed>> {
         let mut signed = Vec::new();
         for answer in answers {
-            signed.push(self.sign(seed, &signed, answer)?);
+            signed.push(self.sign(seed, &signed, answer, credentials)?);
         }
         Some(signed)
     }
 
-    fn sign(&self, seed: u64, earlier: &[Signed], answer: &Answer) -> Option<Signed> {
-        let entries = self.entries(seed, earlier)?;
+    fn sign(
+        &self,
+        seed: u64,
+        earlier: &[Signed],
+        answer: &Answer,
+        credentials: Credentials,
+    ) -> Option<Signed> {
+        let entries = self.entries(seed, earlier, credentials)?;
         let world = World::new(seed);
         let by_harness = answer.sign.iter().filter_map(|position| {
             let mut entry = entries.get(*position)?.clone();
-            if let SorobanCredentials::AddressV2(credentials) = &mut entry.credentials {
-                credentials.signature = world.sign(credentials, &entry.root_invocation);
+            match &mut entry.credentials {
+                SorobanCredentials::AddressV2(address) => {
+                    address.signature =
+                        world.sign_with(address, &entry.root_invocation, Credentials::Current);
+                }
+                SorobanCredentials::Address(address) => {
+                    address.signature =
+                        world.sign_with(address, &entry.root_invocation, Credentials::Legacy);
+                }
+                _ => {}
             }
             Some(entry)
         });
@@ -392,18 +465,23 @@ fn repaired(
         }
         useless.unsigned += 1;
         // What the signer was willing to sign, with the signature that it failed to make.
-        let credentials = match &entry.credentials {
+        let (kind, credentials) = match &entry.credentials {
             SorobanCredentials::SourceAccount => continue,
-            SorobanCredentials::Address(address) | SorobanCredentials::AddressV2(address) => {
-                address
+            SorobanCredentials::Address(address) => (Credentials::Legacy, address),
+            SorobanCredentials::AddressV2(address) => (Credentials::Current, address),
+            SorobanCredentials::AddressWithDelegates(delegated) => {
+                (Credentials::Current, &delegated.address_credentials)
             }
-            SorobanCredentials::AddressWithDelegates(delegated) => &delegated.address_credentials,
         };
         if credentials.address == user {
             let mut credentials = credentials.clone();
-            credentials.signature = world.sign(&credentials, &entry.root_invocation);
+            credentials.signature = world.sign_with(&credentials, &entry.root_invocation, kind);
+            let credentials = match kind {
+                Credentials::Legacy => SorobanCredentials::Address(credentials),
+                Credentials::Current => SorobanCredentials::AddressV2(credentials),
+            };
             repaired.insert(SorobanAuthorizationEntry {
-                credentials: SorobanCredentials::AddressV2(credentials),
+                credentials,
                 root_invocation: entry.root_invocation,
             });
         }

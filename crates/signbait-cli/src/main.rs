@@ -6,8 +6,9 @@ mod rejudge;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use signbait::{
-    find, run, run_generated_with, run_parallel, Answer, BadAnswer, Entry, Kind, PriceCheck,
-    Program, RefuseAll, Report, Request, Scenario, SignAll, Signer, TreeCheck, ALL,
+    find, run, run_generated_with, run_parallel_with, run_with, Answer, BadAnswer, Credentials,
+    Entry, Kind, PriceCheck, Program, RefuseAll, Report, Request, Scenario, SignAll, Signer,
+    TreeCheck, ALL,
 };
 use std::{
     io::{IsTerminal, Read},
@@ -47,6 +48,9 @@ enum Command {
         /// each earlier request, in order.
         #[arg(long, value_name = "FILE")]
         after: Vec<PathBuf>,
+        /// Which kind of address credentials the entries use.
+        #[arg(long, value_enum, default_value_t = CredentialsKind::Current)]
+        credentials: CredentialsKind,
         /// Print the entries as readable trees and leave out the request. For people: a signer gets the
         /// request without this, and has to decode the entries itself.
         #[arg(long)]
@@ -82,6 +86,9 @@ enum Command {
         /// How to print the report.
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
+        /// Which kind of address credentials the entries use.
+        #[arg(long, value_enum, default_value_t = CredentialsKind::Current)]
+        credentials: CredentialsKind,
         /// The program and its arguments, after `--`.
         #[arg(last = true, required = true)]
         program: Vec<String>,
@@ -121,6 +128,9 @@ enum Command {
         /// How to print the report.
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
+        /// Which kind of address credentials the entries use.
+        #[arg(long, value_enum, default_value_t = CredentialsKind::Current)]
+        credentials: CredentialsKind,
     },
     /// Judge the answers in a JSON report again, without asking the program.
     ///
@@ -162,6 +172,21 @@ enum Format {
 enum ListFormat {
     Text,
     Json,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CredentialsKind {
+    Current,
+    Legacy,
+}
+
+impl From<CredentialsKind> for Credentials {
+    fn from(kind: CredentialsKind) -> Self {
+        match kind {
+            CredentialsKind::Current => Self::Current,
+            CredentialsKind::Legacy => Self::Legacy,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -313,8 +338,10 @@ fn execute(command: Command) -> Result<Done, String> {
             jobs,
             save,
             format,
+            credentials,
             program,
         } => {
+            let credentials = credentials.into();
             let scenarios = select(&only, &skip)?;
             stop_programs_when_interrupted()?;
             let seeds: Vec<u64> = (0..repeat)
@@ -322,13 +349,15 @@ fn execute(command: Command) -> Result<Done, String> {
                 .collect();
             let new = || Program::new(program.clone(), Duration::from_secs(timeout));
             let progress = Progress::new(scenarios.len() * seeds.len());
-            let report = run_parallel(new, &scenarios, &seeds, jobs, |_| progress.step());
+            let report = run_parallel_with(new, &scenarios, &seeds, jobs, credentials, |_| {
+                progress.step()
+            });
             progress.clear();
             if !skip.is_empty() {
                 eprintln!("not run: {}", skip.join(", "));
             }
             if let Some(folder) = save {
-                save_failures(&report, &folder)
+                save_failures(&report, &folder, credentials)
                     .map_err(|error| format!("cannot write to {}: {error}", folder.display()))?;
             }
             match report.unanswered() == report.trials.len() {
@@ -352,7 +381,7 @@ fn execute(command: Command) -> Result<Done, String> {
             let report = run_generated_with(&mut signer, &seeds, |_| progress.step());
             progress.clear();
             if let Some(folder) = save {
-                save_failures(&report, &folder)
+                save_failures(&report, &folder, Credentials::Current)
                     .map_err(|error| format!("cannot write to {}: {error}", folder.display()))?;
             }
             if report.unanswered() == report.trials.len() {
@@ -366,13 +395,17 @@ fn execute(command: Command) -> Result<Done, String> {
             seed,
             after,
             format,
+            credentials,
         } => {
+            let credentials = credentials.into();
             let scenario = by_name(&scenario)?;
-            let mut answers = earlier(scenario, seed, &after)?;
-            let entries = following(scenario, seed, &answers)?.entries.len();
+            let mut answers = earlier(scenario, seed, &after, credentials)?;
+            let entries = following(scenario, seed, &answers, credentials)?
+                .entries
+                .len();
             answers.push(Answer::parse(&input()?, entries).map_err(|error| error.to_string())?);
             let mut given = Given(answers.into_iter());
-            Ok(format.done(&run(&mut given, &[*scenario], &[seed])))
+            Ok(format.done(&run_with(&mut given, &[*scenario], &[seed], credentials)))
         }
         Command::Rejudge { report, format } => {
             let wrong = |why: String| format!("cannot judge {}: {why}", report.display());
@@ -406,10 +439,13 @@ fn execute(command: Command) -> Result<Done, String> {
             scenario,
             seed,
             after,
+            credentials,
             tree,
         } => {
+            let credentials = credentials.into();
             let scenario = by_name(&scenario)?;
-            let request = following(scenario, seed, &earlier(scenario, seed, &after)?)?;
+            let answers = earlier(scenario, seed, &after, credentials)?;
+            let request = following(scenario, seed, &answers, credentials)?;
             if tree {
                 return trees(&request).map(fine);
             }
@@ -439,27 +475,41 @@ fn trees(request: &Request) -> Result<String, String> {
 }
 
 /// The answers in these files, each to the request that follows the ones before it.
-fn earlier(scenario: &Scenario, seed: u64, files: &[PathBuf]) -> Result<Vec<Answer>, String> {
+fn earlier(
+    scenario: &Scenario,
+    seed: u64,
+    files: &[PathBuf],
+    credentials: Credentials,
+) -> Result<Vec<Answer>, String> {
     let mut answers = Vec::new();
     for file in files {
         let wrong = |why: String| format!("{}: {why}", file.display());
         let text = std::fs::read_to_string(file).map_err(|error| wrong(error.to_string()))?;
-        let entries = following(scenario, seed, &answers)?.entries.len();
+        let entries = following(scenario, seed, &answers, credentials)?
+            .entries
+            .len();
         answers.push(Answer::parse(&text, entries).map_err(|error| wrong(error.to_string()))?);
     }
     Ok(answers)
 }
 
-fn following(scenario: &Scenario, seed: u64, answers: &[Answer]) -> Result<Request, String> {
-    scenario.request_after(seed, answers).ok_or_else(|| {
-        let (name, count) = (scenario.name, answers.len());
-        format!("`{name}` has no other request after these answers: {count}")
-    })
+fn following(
+    scenario: &Scenario,
+    seed: u64,
+    answers: &[Answer],
+    credentials: Credentials,
+) -> Result<Request, String> {
+    scenario
+        .request_after_with(seed, answers, credentials)
+        .ok_or_else(|| {
+            let (name, count) = (scenario.name, answers.len());
+            format!("`{name}` has no other request after these answers: {count}")
+        })
 }
 
 /// For each failed trial `NAME-SEED.request.json`, and `NAME-SEED.answer.json` if there was an answer. If a
 /// later request decided it, `NAME-SEED.earlier-1.json` and so on have the answers before it.
-fn save_failures(report: &Report, folder: &Path) -> std::io::Result<()> {
+fn save_failures(report: &Report, folder: &Path, credentials: Credentials) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
     for trial in report.trials.iter().filter(|trial| !trial.passed()) {
         let write = |what: &str, json: String| {
@@ -470,7 +520,7 @@ fn save_failures(report: &Report, folder: &Path) -> std::io::Result<()> {
         let before = &answers[..trial.request - 1];
         let request = match trial.source {
             signbait::TrialSource::BuiltIn => find(&trial.scenario)
-                .and_then(|scenario| scenario.request_after(trial.seed, before)),
+                .and_then(|scenario| scenario.request_after_with(trial.seed, before, credentials)),
             signbait::TrialSource::Generated => Some(signbait::generate(trial.seed).request()),
         };
         if let Some(request) = request {

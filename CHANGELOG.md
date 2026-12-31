@@ -58,6 +58,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   expiration ledger. `Entry` can be printed the same way ([#14](https://github.com/standing-order-labs/signbait/issues/14)).
 - A `rejudge` command that judges the answers in a JSON report again, without asking the program, and lists the
   trials that came out differently ([#50](https://github.com/standing-order-labs/signbait/issues/50)).
+- `run`, `show` and `judge` take `--credentials legacy` to build entries with the older `Address`
+  credentials from before CAP-71 while keeping `AddressV2` (`current`) as the default, with
+  `Credentials`, `World::sign_with`, `Scenario::request_with`, `Scenario::judge_with`, `run_with` and
+  `run_parallel_with` in the library ([#18](https://github.com/standing-order-labs/signbait/issues/18)).
 - A careful signer in Python, [`check_tree.py`](examples/python-agent/check_tree.py), with the same rules as the one
   in JavaScript ([#21](https://github.com/standing-order-labs/signbait/issues/21)).
 

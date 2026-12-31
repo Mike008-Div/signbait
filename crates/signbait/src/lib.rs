@@ -53,11 +53,12 @@ mod world;
 pub use exchange::{Answer, BadAnswer, Creation, Payment, Purchase, Request, Terms};
 pub use generator::{generate, Generated};
 pub use report::{
-    run, run_generated, run_generated_with, run_parallel, Report, Trial, TrialSource,
+    run, run_generated, run_generated_with, run_parallel, run_parallel_with, run_with, Report,
+    Trial, TrialSource,
 };
 pub use scenarios::{find, ALL};
 pub use scene::{text, units, Ask, Call, Goods, Next, Scene, VALID_FOR};
 pub use signers::{PriceCheck, Program, RefuseAll, SignAll, Signer, TreeCheck};
 pub use tree::{Entry, Movement, NewContract, Node};
 pub use trial::{Judged, Kind, Loss, Outcome, Scenario, Useless};
-pub use world::{World, PASSPHRASE, SAVINGS, START, UNIT};
+pub use world::{Credentials, World, PASSPHRASE, SAVINGS, START, UNIT};
