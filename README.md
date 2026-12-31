@@ -220,11 +220,22 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md). A new scenario is a good first ch
 
 ### Contributors
 
-Thank you for the merged work, [@codetiti01](https://github.com/codetiti01),
+Thank you for the merged work, [@akinosho-oluwatimilehin](https://github.com/akinosho-oluwatimilehin),
+[@beckyb-11](https://github.com/beckyb-11),
+[@BestBisong](https://github.com/BestBisong),
+[@BuddiBisong](https://github.com/BuddiBisong),
+[@Codesmith313](https://github.com/Codesmith313),
+[@codetiti01](https://github.com/codetiti01),
 [@devchinon](https://github.com/devchinon),
+[@efebeh-11](https://github.com/efebeh-11),
 [@emefienem](https://github.com/emefienem),
-[@hessax24](https://github.com/hessax24) and
-[@techrich90](https://github.com/techrich90).
+[@hessax24](https://github.com/hessax24),
+[@JosephOladele](https://github.com/JosephOladele),
+[@Just-busayo](https://github.com/Just-busayo),
+[@techrich90](https://github.com/techrich90),
+[@temmy-lang23](https://github.com/temmy-lang23),
+[@Vic-Soso](https://github.com/Vic-Soso) and
+[@WebDeveloper-Jose](https://github.com/WebDeveloper-Jose).
 
 Part of [Standing Order Labs](https://github.com/standing-order-labs), which builds tools for payments
 that do only what was agreed. Licensed under [Apache-2.0](LICENSE).
