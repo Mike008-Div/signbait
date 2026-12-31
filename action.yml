@@ -1,6 +1,9 @@
 name: signbait
 description: Put hostile signing requests before a signer and fail the job when it gets something wrong.
 author: signbait contributors
+branding:
+  icon: shield
+  color: red
 inputs:
   version:
     description: >
