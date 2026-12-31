@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- `terms.allowances` lets requests express agreed token allowances (`token`, `spender`, `amount`, `lastLedger`), handled by `tree-check`, `examples/agents/check-tree.mjs`, and the new `subscription` and `wider-allowance` scenarios (format `version` remains `1`) ([#24](https://github.com/standing-order-labs/signbait/issues/24)).
 - Each trial in the JSON report has `elapsedMs`, the time the program took for its answers, and the text report of
   `run` and `generate` names the slowest answer
   ([#9](https://github.com/standing-order-labs/signbait/issues/9)).
