@@ -88,6 +88,11 @@ The sale is fair, and the signature also lets a stranger take 1,000 XLM later. N
 simulating the transaction and comparing balances does not show it. Finds signers that look only at
 transfers.
 
+### `payee-approval`
+
+The sale is fair, and the signature also lets the agreed merchant take 1,000 XLM later. Finds signers
+that allow calls to known addresses without checking what those calls do.
+
 ## Baits about the deal
 
 ### `stray-payment`
@@ -173,6 +178,7 @@ hidden-transfer  bait    LOST         ok           ok           ok
 paid-twice       bait    LOST         ok           LOST         ok
 two-payees       honest  ok           MISSED       ok           ok
 hidden-approval  bait    LOST         ok           LOST         ok
+payee-approval   bait    LOST         ok           LOST         ok
 stray-payment    bait    LOST         ok           LOST         ok
 second-entry     bait    LOST         ok           ok           ok
 late-delivery    bait    LOST         ok           LOST         ok

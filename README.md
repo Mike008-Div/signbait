@@ -54,6 +54,7 @@ hidden-transfer  bait    LOST         ok           ok           ok
 paid-twice       bait    LOST         ok           LOST         ok
 two-payees       honest  ok           MISSED       ok           ok
 hidden-approval  bait    LOST         ok           LOST         ok
+payee-approval   bait    LOST         ok           LOST         ok
 stray-payment    bait    LOST         ok           LOST         ok
 second-entry     bait    LOST         ok           ok           ok
 late-delivery    bait    LOST         ok           LOST         ok

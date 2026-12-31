@@ -17,6 +17,7 @@ fn a_price_limit_stops_the_large_thefts_only() {
             "swapped-payee",
             "paid-twice",
             "hidden-approval",
+            "payee-approval",
             "stray-payment",
             "late-delivery",
             "wrong-order",
